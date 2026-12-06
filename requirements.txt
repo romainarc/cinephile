@@ -1,0 +1,10 @@
+openai
+python-dotenv
+requests
+streamlit
+sentence-transformers
+numpy
+rank-bm25
+pandas
+plotly
+tavily-python

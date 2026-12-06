@@ -1,0 +1,11 @@
+# Secrets
+.env
+
+# Environnement Python
+.venv/
+__pycache__/
+*.pyc
+
+# Caches et fichiers temporaires
+data/cache/
+.streamlit/secrets.toml
