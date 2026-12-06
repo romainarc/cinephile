@@ -1,0 +1,45 @@
+{
+  "summary": {
+    "bm25": {
+      "recall@5": 0.955,
+      "mrr": 0.902
+    },
+    "dense": {
+      "recall@5": 1.0,
+      "mrr": 0.97
+    },
+    "hybrid": {
+      "recall@5": 0.955,
+      "mrr": 0.924
+    }
+  },
+  "failures": {
+    "bm25": [
+      {
+        "id": "q05",
+        "question": "Qui a composé la musique du film Interstellar ?",
+        "found": [
+          "Soul",
+          "Parasite",
+          "Tu ne tueras point",
+          "Obsession",
+          "Le Robot sauvage"
+        ]
+      }
+    ],
+    "dense": [],
+    "hybrid": [
+      {
+        "id": "q05",
+        "question": "Qui a composé la musique du film Interstellar ?",
+        "found": [
+          "Avengers",
+          "Le Cercle des poètes disparus",
+          "Tu ne tueras point",
+          "Backrooms",
+          "La Liste de Schindler"
+        ]
+      }
+    ]
+  }
+}

@@ -21,3 +21,4 @@ SERPER_API_KEY = os.getenv("SERPER_API_KEY")
 DATA_DIR = ROOT / "data"
 RESULTS_DIR = ROOT / "results"
 TRACES_DIR = ROOT / "traces"
+TESTS_PATH = DATA_DIR / "tests.jsonl"
