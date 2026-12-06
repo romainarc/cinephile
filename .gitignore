@@ -9,3 +9,4 @@ __pycache__/
 # Caches et fichiers temporaires
 data/cache/
 .streamlit/secrets.toml
+data/watchlist.json
