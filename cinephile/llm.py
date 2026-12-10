@@ -33,8 +33,9 @@ def chat(messages, tools=None):
             response = _client.chat.completions.create(**kwargs)
             latency = time.perf_counter() - start
             break
-        except RateLimitError:
-            if attempt == MAX_RETRIES - 1:
+        except RateLimitError as e:
+            # Limite QUOTIDIENNE (« per day ») : inutile d'attendre quelques secondes
+            if "per day" in str(e) or attempt == MAX_RETRIES - 1:
                 raise
             wait = 10 * (attempt + 1)
             print(f"  (limite de requêtes atteinte, nouvel essai dans {wait} s)")

@@ -4,6 +4,11 @@ Usage :
     python eval.py                      # tous les niveaux disponibles
     python eval.py --levels 0 1         # seulement les niveaux 0 et 1
     python eval.py --limit 5            # 5 cas seulement (test rapide, économise le quota)
+    python eval.py --levels 2 --types task   # seulement les tâches, pour le niveau 2
+    python eval.py --fresh              # repart de zéro (sinon, reprend là où il s'était arrêté)
+
+Chaque cas est enregistré dès qu'il est terminé : si le quota de l'API est épuisé,
+il suffit de relancer la même commande plus tard pour reprendre où on s'était arrêté.
 
 Sorties :
     results/level<N>_results.jsonl  résultats bruts, un cas par ligne (avec la trace complète)
@@ -17,6 +22,8 @@ import tempfile
 import time
 import unicodedata
 from pathlib import Path
+
+from openai import RateLimitError
 
 from cinephile import config
 from cinephile.levels import LEVELS, TASK_LEVELS
@@ -116,10 +123,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--levels", type=int, nargs="+", default=sorted(LEVELS))
     parser.add_argument("--limit", type=int, help="nombre max de cas (pour un test rapide)")
+    parser.add_argument("--types", nargs="+", help="types de cas à évaluer (ex : task in_corpus)")
+    parser.add_argument("--fresh", action="store_true", help="efface les résultats existants et repart de zéro")
     args = parser.parse_args()
 
     with config.TESTS_PATH.open(encoding="utf-8") as f:
         tests = [json.loads(line) for line in f]
+    if args.types:
+        tests = [t for t in tests if t["type"] in args.types]
     if args.limit:
         tests = tests[: args.limit]
 
@@ -127,23 +138,44 @@ def main():
     config.TRACES_DIR.mkdir(exist_ok=True)
     trace_file = (config.TRACES_DIR / "eval_traces.jsonl").open("a", encoding="utf-8")
 
-    summaries = []
+    summaries, quota_exhausted = [], False
     for level in args.levels:
-        print(f"\n=== Niveau {level} ({len(tests)} cas)")
+        results_path = config.RESULTS_DIR / f"level{level}_results.jsonl"
+        if args.fresh and results_path.exists():
+            results_path.unlink()
+        # Reprise : on relit les cas déjà évalués pour ne pas les refaire
         rows = []
-        for i, test in enumerate(tests, 1):
-            row = evaluate_case(level, LEVELS[level], test)
-            if row is None:
-                continue
-            verdict = row.get("correct", row.get("pass_k"))
-            print(f"  [{i:>2}/{len(tests)}] {test['id']}  {'OK ' if verdict else 'KO '}  {test['question'][:60]}")
-            rows.append(row)
-            trace_file.write(json.dumps({"ts": time.time(), "level": level, "test_id": test["id"],
-                                         "steps": row["result"]["steps"]}, ensure_ascii=False) + "\n")
-        with (config.RESULTS_DIR / f"level{level}_results.jsonl").open("w", encoding="utf-8") as f:
-            for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
-        summaries.append(summarize(level, rows))
+        if results_path.exists():
+            with results_path.open(encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f]
+        done = {r["id"] for r in rows}
+        todo = [t for t in tests if t["id"] not in done]
+        print(f"\n=== Niveau {level} : {len(done)} cas déjà faits, {len(todo)} à faire")
+
+        with results_path.open("a", encoding="utf-8") as out:
+            for i, test in enumerate(todo, 1):
+                try:
+                    row = evaluate_case(level, LEVELS[level], test)
+                except RateLimitError as e:
+                    print(f"\n⛔ Quota de l'API épuisé ({str(e)[:120]}...)")
+                    print("   Les cas déjà faits sont enregistrés : relancez la même commande plus tard.")
+                    quota_exhausted = True
+                    break
+                if row is None:
+                    continue
+                verdict = row.get("correct", row.get("pass_k"))
+                print(f"  [{i:>2}/{len(todo)}] {test['id']}  {'OK ' if verdict else 'KO '}  {test['question'][:60]}")
+                out.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                out.flush()                       # enregistré tout de suite, même en cas d'arrêt
+                rows.append(row)
+                trace_file.write(json.dumps({"ts": time.time(), "level": level, "test_id": test["id"],
+                                             "steps": row["result"]["steps"]}, ensure_ascii=False) + "\n")
+                trace_file.flush()
+        # Le résumé ne porte que sur les cas sélectionnés (--types / --limit)
+        selected = {t["id"] for t in tests}
+        summaries.append(summarize(level, [r for r in rows if r["id"] in selected]))
+        if quota_exhausted:
+            break
 
     trace_file.close()
     # On fusionne avec les résultats déjà enregistrés pour les autres niveaux :
