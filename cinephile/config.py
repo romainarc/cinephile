@@ -22,3 +22,5 @@ DATA_DIR = ROOT / "data"
 RESULTS_DIR = ROOT / "results"
 TRACES_DIR = ROOT / "traces"
 TESTS_PATH = DATA_DIR / "tests.jsonl"
+
+LLM_BASE_URL = os.getenv("LLM_BASE_URL")  # vide = OpenAI ; sinon API compatible (Mistral...)
