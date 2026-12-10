@@ -19,6 +19,14 @@ RESPONSE_FORMAT = """Réponds UNIQUEMENT avec un objet JSON, sans texte autour, 
 VALID_STATUSES = {"answer", "abstain", "clarify", "refuse"}
 
 
+# Message affiché quand le LLM renvoie un statut sans texte
+DEFAULT_MESSAGES = {
+    "abstain": "Je ne trouve pas cette information dans mes sources.",
+    "clarify": "Pouvez-vous préciser votre demande ?",
+    "refuse": "Je ne peux pas répondre à cette demande.",
+}
+
+
 def parse_answer(text):
     """Extrait le JSON de la réponse du LLM.
     Si le LLM n'a pas respecté le format, on garde le texte brut et on le signale."""
@@ -29,7 +37,7 @@ def parse_answer(text):
             status = data.get("status", "answer")
             return {
                 "status": status if status in VALID_STATUSES else "answer",
-                "answer": str(data.get("answer", "")),
+                "answer": str(data.get("answer") or DEFAULT_MESSAGES.get(status, "")),
                 "sources": data.get("sources") or [],
                 "format_error": False,
             }

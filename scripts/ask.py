@@ -14,8 +14,10 @@ args = parser.parse_args()
 
 result = LEVELS[args.level](args.question)
 print(f"[{result['status']}] {result['answer']}")
-if result["sources"]:
-    print("Sources :", result["sources"])
+for src in result.get("sources_detail", []):
+    print(f"  Source [{src['id']}] {src['title']} - {src['url']}")
+if result.get("invalid_sources"):
+    print("⚠️  Sources citées mais absentes des passages :", result["invalid_sources"])
 print(f"Tokens : {result['total_tokens']} | Latence : {result['latency_s']} s | Appels LLM : {result['llm_calls']}")
 if result["format_error"]:
     print("⚠️  Le LLM n'a pas respecté le format JSON")
