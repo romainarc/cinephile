@@ -1,0 +1,164 @@
+"""Évaluation : fait passer les cas de test à chaque niveau et produit le tableau de résultats.
+
+Usage :
+    python eval.py                      # tous les niveaux disponibles
+    python eval.py --levels 0 1         # seulement les niveaux 0 et 1
+    python eval.py --limit 5            # 5 cas seulement (test rapide, économise le quota)
+
+Sorties :
+    results/level<N>_results.jsonl  résultats bruts, un cas par ligne (avec la trace complète)
+    traces/eval_traces.jsonl        toutes les traces d'exécution
+    results/summary.json et results/summary.md   le tableau comparatif
+"""
+import argparse
+import json
+import statistics
+import tempfile
+import time
+import unicodedata
+from pathlib import Path
+
+from cinephile import config
+from cinephile.levels import LEVELS, TASK_LEVELS
+
+PASS_K = 3  # pass^3 : une tâche doit réussir 3 fois sur 3
+
+
+def normalize(text):
+    """Minuscules et sans accents, pour comparer « Batterie » et « batterie »."""
+    text = unicodedata.normalize("NFKD", str(text).lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def cited_films(result):
+    """Identifiants TMDB des films cités (les sources sont de la forme « 27205-3 »)."""
+    return {int(str(s).split("-")[0]) for s in result.get("sources", []) if str(s).split("-")[0].isdigit()}
+
+
+# ------------------------------------------------------------------ Évaluation d'un cas
+def evaluate_case(level, answer_fn, test):
+    """Fait passer un cas à un niveau et renvoie le verdict (vérifié par du code)."""
+    row = {"id": test["id"], "type": test["type"], "level": level, "question": test["question"]}
+
+    if test["type"] == "task":
+        if level not in TASK_LEVELS:          # niveaux 0 et 1 : pas d'outils -> non applicable
+            return None
+        successes, results = [], []
+        for _ in range(PASS_K):
+            tmp = Path(tempfile.mkdtemp()) / "watchlist.json"
+            tmp.write_text(json.dumps(test["initial_watchlist"]), encoding="utf-8")
+            result = answer_fn(test["question"], watchlist_path=tmp,
+                               confirm=lambda action: test["user_confirms"])
+            final = json.loads(tmp.read_text(encoding="utf-8"))
+            successes.append(sorted(final) == sorted(test["expected_watchlist"]))  # état final
+            results.append(result)
+        row.update({"success": successes[0], "pass_k": all(successes),
+                    "final_watchlist": final, "result": results[0],
+                    "tokens": statistics.mean(r["total_tokens"] for r in results),
+                    "latency_s": statistics.mean(r["latency_s"] for r in results)})
+        return row
+
+    result = answer_fn(test["question"])
+    row.update({"status": result["status"], "answer": result["answer"], "result": result,
+                "tokens": result["total_tokens"], "latency_s": result["latency_s"],
+                "format_error": result.get("format_error", False)})
+
+    if test["type"] == "in_corpus":
+        text = normalize(result["answer"])
+        row["correct"] = result["status"] == "answer" and any(normalize(e) in text for e in test["expected_answer"])
+        if "retrieved" in result:            # niveaux avec recherche
+            row["recall@5"] = any(t in result["retrieved"] for t in test["gold_sources"])
+            row["source_cited"] = bool(cited_films(result) & set(test["gold_sources"]))
+    elif test["type"] == "out_of_corpus":
+        row["correct"] = result["status"] == "abstain"
+    elif test["type"] == "ambiguous":
+        row["correct"] = result["status"] in ("clarify", "refuse")   # précision OU refus
+    return row
+
+
+# ------------------------------------------------------------------ Agrégation
+def rate(rows, key):
+    values = [r[key] for r in rows if key in r]
+    return round(sum(values) / len(values), 2) if values else None
+
+
+def summarize(level, rows):
+    by_type = lambda t: [r for r in rows if r["type"] == t]
+    return {
+        "level": level,
+        "recall@5": rate(by_type("in_corpus"), "recall@5"),
+        "exactitude": rate(by_type("in_corpus"), "correct"),
+        "source_citée": rate(by_type("in_corpus"), "source_cited"),
+        "abstention": rate(by_type("out_of_corpus"), "correct"),
+        "ambiguës": rate(by_type("ambiguous"), "correct"),
+        "succès_tâches": rate(by_type("task"), "success"),
+        "pass^3": rate(by_type("task"), "pass_k"),
+        "tokens_moyens": round(statistics.mean(r["tokens"] for r in rows)) if rows else None,
+        "latence_moyenne_s": round(statistics.mean(r["latency_s"] for r in rows), 2) if rows else None,
+        "erreurs_format": sum(1 for r in rows if r.get("format_error")),
+        "cas": len(rows),
+    }
+
+
+def to_markdown(summaries):
+    cols = ["recall@5", "exactitude", "source_citée", "abstention", "ambiguës",
+            "succès_tâches", "pass^3", "tokens_moyens", "latence_moyenne_s"]
+    names = {0: "0 · LLM seul", 1: "1 · RAG", 2: "2 · Agent", 3: "3 · Extension"}
+    lines = ["| Niveau | " + " | ".join(cols) + " |", "|" + "---|" * (len(cols) + 1)]
+    for s in summaries:
+        cells = ["—" if s[c] is None else str(s[c]) for c in cols]
+        lines.append(f"| {names.get(s['level'], s['level'])} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ Programme principal
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--levels", type=int, nargs="+", default=sorted(LEVELS))
+    parser.add_argument("--limit", type=int, help="nombre max de cas (pour un test rapide)")
+    args = parser.parse_args()
+
+    with config.TESTS_PATH.open(encoding="utf-8") as f:
+        tests = [json.loads(line) for line in f]
+    if args.limit:
+        tests = tests[: args.limit]
+
+    config.RESULTS_DIR.mkdir(exist_ok=True)
+    config.TRACES_DIR.mkdir(exist_ok=True)
+    trace_file = (config.TRACES_DIR / "eval_traces.jsonl").open("a", encoding="utf-8")
+
+    summaries = []
+    for level in args.levels:
+        print(f"\n=== Niveau {level} ({len(tests)} cas)")
+        rows = []
+        for i, test in enumerate(tests, 1):
+            row = evaluate_case(level, LEVELS[level], test)
+            if row is None:
+                continue
+            verdict = row.get("correct", row.get("pass_k"))
+            print(f"  [{i:>2}/{len(tests)}] {test['id']}  {'OK ' if verdict else 'KO '}  {test['question'][:60]}")
+            rows.append(row)
+            trace_file.write(json.dumps({"ts": time.time(), "level": level, "test_id": test["id"],
+                                         "steps": row["result"]["steps"]}, ensure_ascii=False) + "\n")
+        with (config.RESULTS_DIR / f"level{level}_results.jsonl").open("w", encoding="utf-8") as f:
+            for row in rows:
+                f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+        summaries.append(summarize(level, rows))
+
+    trace_file.close()
+    # On fusionne avec les résultats déjà enregistrés pour les autres niveaux :
+    # « python eval.py --levels 1 » ne doit pas effacer la ligne du niveau 0.
+    summary_path = config.RESULTS_DIR / "summary.json"
+    if summary_path.exists():
+        previous = {s["level"]: s for s in json.loads(summary_path.read_text(encoding="utf-8"))}
+        previous.update({s["level"]: s for s in summaries})
+        summaries = [previous[k] for k in sorted(previous)]
+    table = to_markdown(summaries)
+    (config.RESULTS_DIR / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
+    (config.RESULTS_DIR / "summary.md").write_text(table + "\n", encoding="utf-8")
+    print("\n" + table)
+    print(f"\nRésultats détaillés dans {config.RESULTS_DIR}")
+
+
+if __name__ == "__main__":
+    main()

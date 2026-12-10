@@ -5,3 +5,6 @@ LEVELS = {
     0: level0.answer,
     1: level1.answer,
 }
+
+# Niveaux capables d'agir sur la liste « à voir » (évalués sur les tâches)
+TASK_LEVELS = set()

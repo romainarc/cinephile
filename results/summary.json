@@ -1,0 +1,30 @@
+[
+  {
+    "level": 0,
+    "recall@5": null,
+    "exactitude": 1.0,
+    "source_citée": null,
+    "abstention": 1.0,
+    "ambiguës": 1.0,
+    "succès_tâches": null,
+    "pass^3": null,
+    "tokens_moyens": 483,
+    "latence_moyenne_s": 0.68,
+    "erreurs_format": 0,
+    "cas": 32
+  },
+  {
+    "level": 1,
+    "recall@5": 1.0,
+    "exactitude": 1.0,
+    "source_citée": 1.0,
+    "abstention": 1.0,
+    "ambiguës": 0.8,
+    "succès_tâches": null,
+    "pass^3": null,
+    "tokens_moyens": 1564,
+    "latence_moyenne_s": 0.83,
+    "erreurs_format": 0,
+    "cas": 32
+  }
+]

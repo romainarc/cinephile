@@ -1,7 +1,7 @@
 """Client LLM : le seul endroit du projet qui appelle l'API du modèle de langage."""
 import time
 
-from openai import OpenAI
+from openai import OpenAI, RateLimitError
 
 from cinephile import config
 
@@ -9,7 +9,10 @@ if not config.OPENAI_API_KEY:
     raise RuntimeError("OPENAI_API_KEY est vide : vérifie ton fichier .env")
 
 # base_url vide -> API OpenAI (gpt-6-luna) ; sinon une API compatible (Groq...)
-_client = OpenAI(api_key=config.OPENAI_API_KEY, base_url=config.LLM_BASE_URL or None)
+MAX_RETRIES = 5
+# max_retries=0 : on gère nous-mêmes les nouveaux essais (boucle ci-dessous), pour que
+# le temps d'attente dû aux limites de requêtes ne soit PAS compté dans la latence mesurée.
+_client = OpenAI(api_key=config.OPENAI_API_KEY, base_url=config.LLM_BASE_URL or None, max_retries=0)
 
 
 def chat(messages, tools=None):
@@ -22,9 +25,20 @@ def chat(messages, tools=None):
     if tools:
         kwargs["tools"] = tools
 
-    start = time.perf_counter()
-    response = _client.chat.completions.create(**kwargs)
-    latency = time.perf_counter() - start
+    # Les offres gratuites limitent le nombre de requêtes par minute : en cas de
+    # dépassement (erreur 429), on attend puis on réessaie, au lieu de planter.
+    for attempt in range(MAX_RETRIES):
+        try:
+            start = time.perf_counter()
+            response = _client.chat.completions.create(**kwargs)
+            latency = time.perf_counter() - start
+            break
+        except RateLimitError:
+            if attempt == MAX_RETRIES - 1:
+                raise
+            wait = 10 * (attempt + 1)
+            print(f"  (limite de requêtes atteinte, nouvel essai dans {wait} s)")
+            time.sleep(wait)
 
     message = response.choices[0].message
     usage = response.usage
