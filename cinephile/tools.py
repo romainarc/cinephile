@@ -1,17 +1,20 @@
-"""Outils de l'agent (niveau 2)
-Chaque outil = une fonction Python + un schéma JSON (pour que le LLM sache l'appeler)
-+ un EFFET : "read" (lecture, sans risque) ou "write" (modifie quelque chose -> confirmation)
-Règle importante : un outil ne lève jamais d'exception vers l'agent. En cas de problème,
-il renvoie {"error": "..."} : l'agent transmet cette erreur au LLM, qui peut corriger sa demande"""
+"""Outils de l'agent (niveau 2).
 
+Chaque outil = une fonction Python + un schéma JSON (pour que le LLM sache l'appeler)
++ un EFFET : "read" (lecture, sans risque) ou "write" (modifie quelque chose -> confirmation).
+
+Règle importante : un outil ne lève jamais d'exception vers l'agent. En cas de problème,
+il renvoie {"error": "..."} : l'agent transmet cette erreur au LLM, qui peut corriger sa demande.
+"""
 import json
+
 from cinephile import config, tmdb
 from cinephile.retriever import get_retriever
 
 WATCHLIST_PATH = config.DATA_DIR / "watchlist.json"
 
 
-# Liste « à voir »
+# ------------------------------------------------------------ Liste « à voir »
 class Watchlist:
     """La liste « à voir », stockée dans un fichier JSON (liste d'identifiants TMDB).
 
@@ -30,6 +33,7 @@ class Watchlist:
     def save(self, ids):
         self.path.write_text(json.dumps(ids), encoding="utf-8")
 
+
 def movie_summary(tmdb_id):
     """Fiche courte d'un film (titre, année), ou None s'il n'existe pas sur TMDB."""
     try:
@@ -39,12 +43,17 @@ def movie_summary(tmdb_id):
     return {"tmdb_id": m["id"], "title": m["title"], "year": (m.get("release_date") or "")[:4]}
 
 
-# Outils de lecture
+# ------------------------------------------------------------ Outils de lecture
+CORPUS_K = 3                # passages renvoyés à l'agent (le bon est presque toujours 1er : MRR = 0,97)
+PASSAGE_CHARS = 800         # longueur max d'un passage, coupé proprement (pas au milieu du JSON)
+
+
 def search_corpus(query):
-    """RAG : les 5 passages Wikipédia les plus proches de la question."""
-    results = get_retriever().search(query, k=5)
-    return [{"source": r["chunk_id"], "title": r["title"], "url": r["url"], "text": r["text"]}
-            for r in results]
+    """RAG : les passages Wikipédia les plus proches de la question."""
+    results = get_retriever().search(query, k=CORPUS_K)
+    return [{"source": r["chunk_id"], "title": r["title"], "url": r["url"],
+             "text": r["text"][:PASSAGE_CHARS]} for r in results]
+
 
 def search_movies(query, year=None):
     """Recherche un film par son titre sur TMDB (5 résultats max)."""
@@ -52,9 +61,10 @@ def search_movies(query, year=None):
     if year:
         params["year"] = year
     results = tmdb.get("/search/movie", **params)["results"][:5]
+    # Pas de résumé : inutile pour identifier un film, et coûteux en tokens (option B)
     return [{"tmdb_id": m["id"], "title": m["title"], "year": (m.get("release_date") or "")[:4],
-             "vote_average": m.get("vote_average"), "overview": (m.get("overview") or "")[:300]}
-            for m in results]
+             "vote_average": m.get("vote_average")} for m in results]
+
 
 def discover_movies(genre=None, year_min=None, year_max=None, min_rating=None):
     """Films filtrés par genre, période et note minimale (triés par popularité)."""
@@ -70,15 +80,17 @@ def discover_movies(genre=None, year_min=None, year_max=None, min_rating=None):
         params["primary_release_date.lte"] = f"{year_max}-12-31"
     if min_rating:
         params["vote_average.gte"] = min_rating
-    results = tmdb.get("/discover/movie", **params)["results"][:8]
+    results = tmdb.get("/discover/movie", **params)["results"][:5]
     return [{"tmdb_id": m["id"], "title": m["title"], "year": (m.get("release_date") or "")[:4],
              "vote_average": m.get("vote_average")} for m in results]
+
 
 def get_watchlist(watchlist):
     """Contenu actuel de la liste « à voir »."""
     return [movie_summary(i) or {"tmdb_id": i} for i in watchlist.load()]
 
-# Outil d'écriture
+
+# ------------------------------------------------------------ Outil d'écriture
 def update_watchlist(watchlist, action, tmdb_id):
     """Ajoute ou retire un film. Les RÈGLES MÉTIER sont vérifiées ici, par du code,
     et non laissées au jugement du LLM."""
@@ -100,9 +112,8 @@ def update_watchlist(watchlist, action, tmdb_id):
     return {"status": "ok", "action": action, "movie": movie, "watchlist": ids}
 
 
-# Registre des outils
+# ------------------------------------------------------------ Registre des outils
 # "effect" : read = exécuté directement ; write = l'agent doit d'abord obtenir la confirmation
-
 TOOLS = {
     "search_corpus": {
         "function": search_corpus, "effect": "read",
@@ -115,15 +126,15 @@ TOOLS = {
         "function": search_movies, "effect": "read",
         "description": "Cherche un film par son titre sur TMDB et renvoie son identifiant tmdb_id.",
         "parameters": {"query": {"type": "string", "description": "Titre du film"},
-                       "year": {"type": "integer", "description": "Année de sortie (optionnel)"}},
+                       "year": {"type": ["integer", "null"], "description": "Année de sortie (optionnel)"}},
         "required": ["query"],
     },
     "discover_movies": {
         "function": discover_movies, "effect": "read",
         "description": "Trouve des films par genre, période et note minimale (recommandations).",
-        "parameters": {"genre": {"type": "string", "description": "Genre en français, ex : Science-Fiction"},
-                       "year_min": {"type": "integer"}, "year_max": {"type": "integer"},
-                       "min_rating": {"type": "number", "description": "Note minimale sur 10"}},
+        "parameters": {"genre": {"type": ["string", "null"], "description": "Genre en français, ex : Science-Fiction"},
+                       "year_min": {"type": ["integer", "null"]}, "year_max": {"type": ["integer", "null"]},
+                       "min_rating": {"type": ["number", "null"], "description": "Note minimale sur 10"}},
         "required": [],
     },
     "get_watchlist": {
@@ -141,6 +152,7 @@ TOOLS = {
     },
 }
 
+
 def tool_schemas():
     """Les outils au format attendu par l'API (function calling)."""
     return [{"type": "function",
@@ -149,11 +161,13 @@ def tool_schemas():
                                          "required": t["required"]}}}
             for name, t in TOOLS.items()]
 
+
 def run_tool(name, arguments, watchlist):
     """Exécute un outil et renvoie toujours un résultat (jamais d'exception)."""
     if name not in TOOLS:
         return {"error": f"Outil inconnu : {name}"}
     tool = TOOLS[name]
+    arguments = {k: v for k, v in arguments.items() if k}   # ignore les clés vides (ex : {"": ""})
     try:
         if tool.get("needs_watchlist"):
             return tool["function"](watchlist, **arguments)

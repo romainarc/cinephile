@@ -20,7 +20,7 @@ from cinephile.tools import TOOLS, Watchlist, run_tool, tool_schemas
 
 MAX_STEPS = 8              # nombre maximal d'appels au LLM (boucle bornée)
 MAX_TOKENS = 30000         # budget total de tokens pour une demande
-MAX_TOOL_CHARS = 3000      # on tronque les résultats d'outils trop longs
+MAX_TOOL_CHARS = 4000      # garde-fou : les outils renvoient déjà des résultats courts
 
 SYSTEM_PROMPT = f"""Tu es Cinéphile, un assistant cinéma qui peut utiliser des outils.
 
@@ -38,8 +38,15 @@ Règles :
 - La confirmation de l'utilisateur est demandée automatiquement par le système quand tu
   appelles update_watchlist : appelle simplement l'outil. Si l'action est refusée, ne
   réessaie pas et indique-le dans ta réponse.
-- Si plusieurs films correspondent (ex : un titre qui a plusieurs versions) ou si le film
-  n'est pas précisé, n'agis pas : pose une question de précision (statut "clarify").
+- Ambiguïté : si UN SEUL résultat correspond clairement à la demande (titre unique, ou année
+  ou indice fourni par l'utilisateur qui désigne un seul film), agis directement, sans demander.
+  Ne choisis JAMAIS toi-même entre plusieurs films qui portent le même titre.
+  Ne pose une question de précision (statut "clarify") que si plusieurs films correspondent
+  aussi bien l'un que l'autre (ex : « King Kong » ou « Les Misérables » sans année) ou si le film n'est pas précisé.
+- Pour RETIRER un film, appelle d'abord get_watchlist : si un seul film de la liste correspond
+  au titre demandé, c'est celui-là, retire-le sans demander de précision.
+- N'affirme JAMAIS avoir ajouté ou retiré un film si tu n'as pas appelé update_watchlist et reçu
+  "status": "ok" pour ce film.
 - Si un outil renvoie une erreur, corrige ta demande (ex : cherche le bon tmdb_id).
 - Si l'information est introuvable, abstiens-toi. Si la demande n'a rien à voir avec le
   cinéma, refuse poliment.
@@ -66,6 +73,7 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": question}]
     steps, seen_sources, retrieved = [], set(), []
+    corpus_links = {}                                     # source -> (titre, url) pour l'affichage
     tokens_used = 0
     parsed = None                                         # réponse finale (None tant qu'on n'a pas fini)
 
@@ -122,6 +130,7 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
             # Sources que le LLM aura le droit de citer
             if name == "search_corpus" and isinstance(output, list):
                 seen_sources.update(o["source"] for o in output)
+                corpus_links.update({o["source"]: (o["title"], o["url"]) for o in output})
                 retrieved += [int(o["source"].split("-")[0]) for o in output]
             if isinstance(output, list):
                 seen_sources.update(f"tmdb:{o['tmdb_id']}" for o in output if "tmdb_id" in o)
@@ -147,4 +156,6 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
     parsed["sources"] = [s for s in cited if s in seen_sources]
     parsed["invalid_sources"] = [s for s in cited if s not in seen_sources]
     parsed["retrieved"] = retrieved
+    parsed["sources_detail"] = [{"id": s, "title": corpus_links[s][0], "url": corpus_links[s][1]}
+                                for s in parsed["sources"] if s in corpus_links]
     return make_result(2, parsed, steps)

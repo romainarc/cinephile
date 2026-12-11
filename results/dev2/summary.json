@@ -1,0 +1,17 @@
+[
+  {
+    "level": 2,
+    "recall@5": null,
+    "exactitude": null,
+    "source_citée": null,
+    "abstention": null,
+    "ambiguës": 0.5,
+    "succès_tâches": 1.0,
+    "pass^3": 0.67,
+    "tokens_moyens": 4824,
+    "latence_moyenne_s": 2.94,
+    "erreurs_format": 0,
+    "cas": 5,
+    "modèle": "openai/gpt-oss-20b"
+  }
+]

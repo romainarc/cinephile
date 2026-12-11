@@ -6,6 +6,8 @@ Usage :
     python eval.py --limit 5            # 5 cas seulement (test rapide, économise le quota)
     python eval.py --levels 2 --types task   # seulement les tâches, pour le niveau 2
     python eval.py --fresh              # repart de zéro (sinon, reprend là où il s'était arrêté)
+    python eval.py --levels 2 --types task --model openai/gpt-oss-20b --results-dir results/dev
+                                        # essai avec un autre modèle, sans toucher aux résultats officiels
 
 Chaque cas est enregistré dès qu'il est terminé : si le quota de l'API est épuisé,
 il suffit de relancer la même commande plus tard pour reprendre où on s'était arrêté.
@@ -50,19 +52,22 @@ def evaluate_case(level, answer_fn, test):
     if test["type"] == "task":
         if level not in TASK_LEVELS:          # niveaux 0 et 1 : pas d'outils -> non applicable
             return None
-        successes, results = [], []
+        runs = []
         for _ in range(PASS_K):
             tmp = Path(tempfile.mkdtemp()) / "watchlist.json"
             tmp.write_text(json.dumps(test["initial_watchlist"]), encoding="utf-8")
             result = answer_fn(test["question"], watchlist_path=tmp,
                                confirm=lambda action: test["user_confirms"])
             final = json.loads(tmp.read_text(encoding="utf-8"))
-            successes.append(sorted(final) == sorted(test["expected_watchlist"]))  # état final
-            results.append(result)
-        row.update({"success": successes[0], "pass_k": all(successes),
-                    "final_watchlist": final, "result": results[0],
-                    "tokens": statistics.mean(r["total_tokens"] for r in results),
-                    "latency_s": statistics.mean(r["latency_s"] for r in results)})
+            runs.append({"success": sorted(final) == sorted(test["expected_watchlist"]),  # état final
+                         "final_watchlist": final, "result": result})
+        # Pour l'analyse, on met en avant le premier essai raté (s'il y en a un)
+        shown = next((r for r in runs if not r["success"]), runs[0])
+        row.update({"success": runs[0]["success"], "pass_k": all(r["success"] for r in runs),
+                    "successes": [r["success"] for r in runs],
+                    "final_watchlist": shown["final_watchlist"], "result": shown["result"],
+                    "tokens": statistics.mean(r["result"]["total_tokens"] for r in runs),
+                    "latency_s": statistics.mean(r["result"]["latency_s"] for r in runs)})
         return row
 
     result = answer_fn(test["question"])
@@ -104,6 +109,7 @@ def summarize(level, rows):
         "latence_moyenne_s": round(statistics.mean(r["latency_s"] for r in rows), 2) if rows else None,
         "erreurs_format": sum(1 for r in rows if r.get("format_error")),
         "cas": len(rows),
+        "modèle": config.LLM_MODEL,
     }
 
 
@@ -125,22 +131,32 @@ def main():
     parser.add_argument("--limit", type=int, help="nombre max de cas (pour un test rapide)")
     parser.add_argument("--types", nargs="+", help="types de cas à évaluer (ex : task in_corpus)")
     parser.add_argument("--fresh", action="store_true", help="efface les résultats existants et repart de zéro")
+    parser.add_argument("--ids", nargs="+", help="identifiants des cas à évaluer (ex : t02 t03 x01)")
+    parser.add_argument("--model", help="modèle à utiliser (par défaut : LLM_MODEL du .env)")
+    parser.add_argument("--results-dir", help="dossier des résultats (par défaut : results/)")
     args = parser.parse_args()
+
+    if args.model:
+        config.LLM_MODEL = args.model                 # llm.py relit cette valeur à chaque appel
+    results_dir = Path(args.results_dir) if args.results_dir else config.RESULTS_DIR
+    print(f"Modèle : {config.LLM_MODEL} · résultats dans {results_dir}")
 
     with config.TESTS_PATH.open(encoding="utf-8") as f:
         tests = [json.loads(line) for line in f]
     if args.types:
         tests = [t for t in tests if t["type"] in args.types]
+    if args.ids:
+        tests = [t for t in tests if t["id"] in args.ids]
     if args.limit:
         tests = tests[: args.limit]
 
-    config.RESULTS_DIR.mkdir(exist_ok=True)
+    results_dir.mkdir(parents=True, exist_ok=True)
     config.TRACES_DIR.mkdir(exist_ok=True)
     trace_file = (config.TRACES_DIR / "eval_traces.jsonl").open("a", encoding="utf-8")
 
     summaries, quota_exhausted = [], False
     for level in args.levels:
-        results_path = config.RESULTS_DIR / f"level{level}_results.jsonl"
+        results_path = results_dir / f"level{level}_results.jsonl"
         if args.fresh and results_path.exists():
             results_path.unlink()
         # Reprise : on relit les cas déjà évalués pour ne pas les refaire
@@ -180,16 +196,16 @@ def main():
     trace_file.close()
     # On fusionne avec les résultats déjà enregistrés pour les autres niveaux :
     # « python eval.py --levels 1 » ne doit pas effacer la ligne du niveau 0.
-    summary_path = config.RESULTS_DIR / "summary.json"
+    summary_path = results_dir / "summary.json"
     if summary_path.exists():
         previous = {s["level"]: s for s in json.loads(summary_path.read_text(encoding="utf-8"))}
         previous.update({s["level"]: s for s in summaries})
         summaries = [previous[k] for k in sorted(previous)]
     table = to_markdown(summaries)
-    (config.RESULTS_DIR / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
-    (config.RESULTS_DIR / "summary.md").write_text(table + "\n", encoding="utf-8")
+    (results_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
+    (results_dir / "summary.md").write_text(table + "\n", encoding="utf-8")
     print("\n" + table)
-    print(f"\nRésultats détaillés dans {config.RESULTS_DIR}")
+    print(f"\nRésultats détaillés dans {results_dir}")
 
 
 if __name__ == "__main__":
