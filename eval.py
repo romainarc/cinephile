@@ -44,7 +44,7 @@ def cited_films(result):
     return {int(str(s).split("-")[0]) for s in result.get("sources", []) if str(s).split("-")[0].isdigit()}
 
 
-# ------------------------------------------------------------------ Évaluation d'un cas
+# Évaluation d'un cas
 def evaluate_case(level, answer_fn, test):
     """Fait passer un cas à un niveau et renvoie le verdict (vérifié par du code)."""
     row = {"id": test["id"], "type": test["type"], "level": level, "question": test["question"]}
@@ -88,7 +88,7 @@ def evaluate_case(level, answer_fn, test):
     return row
 
 
-# ------------------------------------------------------------------ Agrégation
+# Agrégation
 def rate(rows, key):
     values = [r[key] for r in rows if key in r]
     return round(sum(values) / len(values), 2) if values else None
@@ -124,7 +124,7 @@ def to_markdown(summaries):
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------------ Programme principal
+# Programme principal
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--levels", type=int, nargs="+", default=sorted(LEVELS))

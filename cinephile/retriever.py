@@ -19,7 +19,7 @@ HEADING = re.compile(r"^=+\s*(.+?)\s*=+$")      # titres de section Wikipédia :
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+")     # fin de phrase
 
 
-# ---------------------------------------------------------------- Découpage
+# Découpage
 def load_documents():
     """Charge les 348 articles de data/corpus/."""
     paths = sorted((config.DATA_DIR / "corpus").glob("*.json"))
@@ -68,7 +68,7 @@ def chunk_document(doc):
     return chunks
 
 
-# ---------------------------------------------------------------- Embeddings
+# Embeddings
 @lru_cache(maxsize=1)
 def get_model():
     """Charge le modèle d'embeddings une seule fois (c'est lent : quelques secondes)."""
@@ -101,7 +101,7 @@ def build_index():
     return len(docs), len(chunks)
 
 
-# ---------------------------------------------------------------- Recherche
+# Recherche
 def tokenize(text):
     """Découpage en mots pour BM25 : minuscules, sans accents, lettres et chiffres."""
     text = unicodedata.normalize("NFKD", text.lower())

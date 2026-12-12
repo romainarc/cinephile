@@ -14,7 +14,7 @@ from cinephile.retriever import get_retriever
 WATCHLIST_PATH = config.DATA_DIR / "watchlist.json"
 
 
-# ------------------------------------------------------------ Liste « à voir »
+# Liste « à voir »
 class Watchlist:
     """La liste « à voir », stockée dans un fichier JSON (liste d'identifiants TMDB).
 
@@ -43,7 +43,7 @@ def movie_summary(tmdb_id):
     return {"tmdb_id": m["id"], "title": m["title"], "year": (m.get("release_date") or "")[:4]}
 
 
-# ------------------------------------------------------------ Outils de lecture
+# Outils de lecture
 CORPUS_K = 3                # passages renvoyés à l'agent (le bon est presque toujours 1er : MRR = 0,97)
 PASSAGE_CHARS = 800         # longueur max d'un passage, coupé proprement (pas au milieu du JSON)
 
@@ -90,7 +90,7 @@ def get_watchlist(watchlist):
     return [movie_summary(i) or {"tmdb_id": i} for i in watchlist.load()]
 
 
-# ------------------------------------------------------------ Outil d'écriture
+# Outil d'écriture
 def update_watchlist(watchlist, action, tmdb_id):
     """Ajoute ou retire un film. Les RÈGLES MÉTIER sont vérifiées ici, par du code,
     et non laissées au jugement du LLM."""
@@ -112,7 +112,7 @@ def update_watchlist(watchlist, action, tmdb_id):
     return {"status": "ok", "action": action, "movie": movie, "watchlist": ids}
 
 
-# ------------------------------------------------------------ Registre des outils
+# Registre des outils
 # "effect" : read = exécuté directement ; write = l'agent doit d'abord obtenir la confirmation
 TOOLS = {
     "search_corpus": {
