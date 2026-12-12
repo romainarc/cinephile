@@ -6,7 +6,10 @@ Chaque outil = une fonction Python + un schéma JSON (pour que le LLM sache l'ap
 Règle importante : un outil ne lève jamais d'exception vers l'agent. En cas de problème,
 il renvoie {"error": "..."} : l'agent transmet cette erreur au LLM, qui peut corriger sa demande.
 """
+import hashlib
 import json
+
+import requests
 
 from cinephile import config, tmdb
 from cinephile.retriever import get_retriever
@@ -112,6 +115,57 @@ def update_watchlist(watchlist, action, tmdb_id):
     return {"status": "ok", "action": action, "movie": movie, "watchlist": ids}
 
 
+# Outils de recherche web (niveau 3)
+WEB_CACHE_DIR = config.DATA_DIR / "cache" / "web"
+
+
+def cached_search(kind, query, fetch):
+    """Cache disque des recherches web : mêmes résultats d'une évaluation à l'autre
+    (reproductibilité du pass^3) et quota des API économisé."""
+    WEB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = WEB_CACHE_DIR / f"{kind}_{hashlib.md5(query.strip().lower().encode()).hexdigest()}.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    results = fetch()
+    path.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+    return results
+
+
+def web_search(query):
+    """Tavily : moteur de recherche conçu pour les agents, renvoie des extraits de pages déjà nettoyés."""
+    if not config.TAVILY_API_KEY:
+        return {"error": "TAVILY_API_KEY est vide dans le fichier .env"}
+    from tavily import TavilyClient
+
+    def fetch():
+        found = TavilyClient(api_key=config.TAVILY_API_KEY).search(query, max_results=3)
+        return [{"source": r["url"], "title": r.get("title", ""), "url": r["url"],
+                 "text": (r.get("content") or "")[:500]} for r in found.get("results", [])]
+    return cached_search("tavily", query, fetch)
+
+
+def google_search(query):
+    """Serper : résultats de recherche Google (encadré de réponse, titres, liens, extraits)."""
+    if not config.SERPER_API_KEY:
+        return {"error": "SERPER_API_KEY est vide dans le fichier .env"}
+
+    def fetch():
+        response = requests.post("https://google.serper.dev/search",
+                                 headers={"X-API-KEY": config.SERPER_API_KEY, "Content-Type": "application/json"},
+                                 json={"q": query, "gl": "fr", "hl": "fr", "num": 5}, timeout=20)
+        response.raise_for_status()
+        data = response.json()
+        results = []
+        box = data.get("answerBox")
+        if box and box.get("link"):
+            results.append({"source": box["link"], "title": box.get("title", "Réponse Google"), "url": box["link"],
+                            "text": (box.get("answer") or box.get("snippet") or "")[:400]})
+        results += [{"source": o["link"], "title": o.get("title", ""), "url": o["link"],
+                     "text": o.get("snippet", "")[:300]} for o in data.get("organic", [])[:4]]
+        return results
+    return cached_search("serper", query, fetch)
+
+
 # Registre des outils
 # "effect" : read = exécuté directement ; write = l'agent doit d'abord obtenir la confirmation
 TOOLS = {
@@ -153,20 +207,40 @@ TOOLS = {
 }
 
 
-def tool_schemas():
-    """Les outils au format attendu par l'API (function calling)."""
+# Outils supplémentaires du niveau 3 (même format que TOOLS)
+WEB_TOOLS = {
+    "web_search": {
+        "function": web_search, "effect": "read",
+        "description": "Recherche web (Tavily) : extraits de pages web récentes. À utiliser seulement "
+                       "si le corpus et TMDB ne suffisent pas (actualité, prix récents, critiques).",
+        "parameters": {"query": {"type": "string", "description": "La recherche à effectuer"}},
+        "required": ["query"],
+    },
+    "google_search": {
+        "function": google_search, "effect": "read",
+        "description": "Recherche Google (Serper) : titres, liens et extraits des premiers résultats.",
+        "parameters": {"query": {"type": "string", "description": "La recherche à effectuer"}},
+        "required": ["query"],
+    },
+}
+ALL_TOOLS = {**TOOLS, **WEB_TOOLS}
+
+
+def tool_schemas(registry=None):
+    """Les outils au format attendu par l'API (function calling). Par défaut : ceux du niveau 2."""
+    registry = TOOLS if registry is None else registry
     return [{"type": "function",
              "function": {"name": name, "description": t["description"],
                           "parameters": {"type": "object", "properties": t["parameters"],
                                          "required": t["required"]}}}
-            for name, t in TOOLS.items()]
+            for name, t in registry.items()]
 
 
 def run_tool(name, arguments, watchlist):
     """Exécute un outil et renvoie toujours un résultat (jamais d'exception)."""
-    if name not in TOOLS:
+    if name not in ALL_TOOLS:
         return {"error": f"Outil inconnu : {name}"}
-    tool = TOOLS[name]
+    tool = ALL_TOOLS[name]
     arguments = {k: v for k, v in arguments.items() if k}   # ignore les clés vides (ex : {"": ""})
     try:
         if tool.get("needs_watchlist"):

@@ -1,0 +1,5 @@
+{"id": "w01", "type": "web", "question": "Quel film a remporté la Palme d'or au Festival de Cannes 2026 ?", "expected_answer": ["Fjord"]}
+{"id": "w02", "type": "web", "question": "Quel film a remporté l'Oscar du meilleur film en 2026 ?", "expected_answer": ["One Battle After Another", "bataille après l'autre"]}
+{"id": "w03", "type": "web", "question": "Quel film a reçu le César du meilleur film en 2026 ?", "expected_answer": ["L'Attachement", "Attachement"]}
+{"id": "w04", "type": "web", "question": "Quel acteur a remporté l'Oscar du meilleur acteur en 2026 ?", "expected_answer": ["Michael B. Jordan", "Jordan"]}
+{"id": "w05", "type": "web", "question": "Qui a réalisé le film qui a obtenu la Palme d'or en 2025 ?", "expected_answer": ["Jafar Panahi", "Panahi"]}

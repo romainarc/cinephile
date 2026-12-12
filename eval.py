@@ -5,6 +5,8 @@ Usage :
     python eval.py --levels 0 1         # seulement les niveaux 0 et 1
     python eval.py --limit 5            # 5 cas seulement (test rapide, économise le quota)
     python eval.py --levels 2 --types task   # seulement les tâches, pour le niveau 2
+    python eval.py --levels 2 3 --tests data/tests_web.jsonl --results-dir results/web
+                                        # jeu complémentaire de questions d'actualité
     python eval.py --fresh              # repart de zéro (sinon, reprend là où il s'était arrêté)
     python eval.py --levels 2 --types task --model openai/gpt-oss-20b --results-dir results/dev
                                         # essai avec un autre modèle, sans toucher aux résultats officiels
@@ -81,6 +83,9 @@ def evaluate_case(level, answer_fn, test):
         if "retrieved" in result:            # niveaux avec recherche
             row["recall@5"] = any(t in result["retrieved"] for t in test["gold_sources"])
             row["source_cited"] = bool(cited_films(result) & set(test["gold_sources"]))
+    elif test["type"] == "web":              # jeu complémentaire : questions d'actualité
+        text = normalize(result["answer"])
+        row["correct"] = result["status"] == "answer" and any(normalize(e) in text for e in test["expected_answer"])
     elif test["type"] == "out_of_corpus":
         row["correct"] = result["status"] == "abstain"
     elif test["type"] == "ambiguous":
@@ -105,6 +110,7 @@ def summarize(level, rows):
         "ambiguës": rate(by_type("ambiguous"), "correct"),
         "succès_tâches": rate(by_type("task"), "success"),
         "pass^3": rate(by_type("task"), "pass_k"),
+        "actualité": rate(by_type("web"), "correct"),
         "tokens_moyens": round(statistics.mean(r["tokens"] for r in rows)) if rows else None,
         "latence_moyenne_s": round(statistics.mean(r["latency_s"] for r in rows), 2) if rows else None,
         "erreurs_format": sum(1 for r in rows if r.get("format_error")),
@@ -115,11 +121,11 @@ def summarize(level, rows):
 
 def to_markdown(summaries):
     cols = ["recall@5", "exactitude", "source_citée", "abstention", "ambiguës",
-            "succès_tâches", "pass^3", "tokens_moyens", "latence_moyenne_s"]
-    names = {0: "0 · LLM seul", 1: "1 · RAG", 2: "2 · Agent", 3: "3 · Extension"}
+            "succès_tâches", "pass^3", "actualité", "tokens_moyens", "latence_moyenne_s"]
+    names = {0: "0 · LLM seul", 1: "1 · RAG", 2: "2 · Agent", 3: "3 · Agent + web"}
     lines = ["| Niveau | " + " | ".join(cols) + " |", "|" + "---|" * (len(cols) + 1)]
     for s in summaries:
-        cells = ["—" if s[c] is None else str(s[c]) for c in cols]
+        cells = ["—" if s.get(c) is None else str(s[c]) for c in cols]
         lines.append(f"| {names.get(s['level'], s['level'])} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
@@ -132,6 +138,7 @@ def main():
     parser.add_argument("--types", nargs="+", help="types de cas à évaluer (ex : task in_corpus)")
     parser.add_argument("--fresh", action="store_true", help="efface les résultats existants et repart de zéro")
     parser.add_argument("--ids", nargs="+", help="identifiants des cas à évaluer (ex : t02 t03 x01)")
+    parser.add_argument("--tests", help="fichier de cas de test (par défaut : data/tests.jsonl)")
     parser.add_argument("--model", help="modèle à utiliser (par défaut : LLM_MODEL du .env)")
     parser.add_argument("--results-dir", help="dossier des résultats (par défaut : results/)")
     args = parser.parse_args()
@@ -141,7 +148,8 @@ def main():
     results_dir = Path(args.results_dir) if args.results_dir else config.RESULTS_DIR
     print(f"Modèle : {config.LLM_MODEL} · résultats dans {results_dir}")
 
-    with config.TESTS_PATH.open(encoding="utf-8") as f:
+    tests_path = Path(args.tests) if args.tests else config.TESTS_PATH
+    with tests_path.open(encoding="utf-8") as f:
         tests = [json.loads(line) for line in f]
     if args.types:
         tests = [t for t in tests if t["type"] in args.types]

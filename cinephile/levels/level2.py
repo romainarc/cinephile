@@ -63,14 +63,19 @@ def describe_action(arguments):
     return f"{verb} le film tmdb_id={arguments.get('tmdb_id')} {'à' if verb == 'Ajouter' else 'de'} la liste « à voir »"
 
 
-def answer(question, watchlist_path=None, confirm=None, **kwargs):
+def answer(question, watchlist_path=None, confirm=None, tools_registry=None,
+           system_prompt=None, level=2, search_before_abstain=False, **kwargs):
     """confirm(action) -> bool : fonction appelée avant toute action irréversible.
-    Par défaut, AUCUNE action n'est exécutée sans confirmation (refus)."""
+    Par défaut, AUCUNE action n'est exécutée sans confirmation (refus).
+    tools_registry, system_prompt, level, search_before_abstain : utilisés par le niveau 3
+    pour réutiliser cette boucle (le niveau 2 garde exactement son comportement)."""
+    registry = TOOLS if tools_registry is None else tools_registry
+    prompt = SYSTEM_PROMPT if system_prompt is None else system_prompt
     watchlist = Watchlist(Path(watchlist_path)) if watchlist_path else Watchlist()
     confirm = confirm or (lambda action: False)
     get_retriever()                                       # chargement (une seule fois), hors chronomètre
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+    messages = [{"role": "system", "content": prompt},
                 {"role": "user", "content": question}]
     steps, seen_sources, retrieved = [], set(), []
     corpus_links = {}                                     # source -> (titre, url) pour l'affichage
@@ -81,7 +86,7 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
         if tokens_used > MAX_TOKENS:
             break
         try:
-            result = chat(messages, tools=tool_schemas())
+            result = chat(messages, tools=tool_schemas(registry))
         except BadRequestError as e:
             # Le modèle tente parfois d'appeler un outil qui n'existe pas (ex : « json ») :
             # l'API refuse alors la requête. Au lieu de planter, on renvoie l'erreur au
@@ -89,7 +94,7 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
             steps.append({"type": "error", "message": str(e)[:200]})
             messages.append({"role": "user", "content":
                 "Erreur : tu as essayé d'appeler un outil qui n'existe pas. Outils disponibles : "
-                + ", ".join(TOOLS) + ". Si tu as terminé, réponds directement par un message "
+                + ", ".join(registry) + ". Si tu as terminé, réponds directement par un message "
                 "texte contenant l'objet JSON demandé, sans appeler d'outil."})
             continue
         steps.append(llm_step(result))
@@ -97,6 +102,18 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
 
         if not result["tool_calls"]:                      # réponse finale
             parsed = parse_answer(result["content"])
+            # Garde-fou du niveau 3 : interdit de s'abstenir sans avoir cherché.
+            # Le modèle s'abstenait parfois directement, sans appeler aucun outil.
+            searched = any(st["type"] == "tool" for st in steps)
+            if search_before_abstain and parsed["status"] == "abstain" and not searched:
+                steps.append({"type": "guard", "message": "abstention sans recherche refusée"})
+                messages.append({"role": "assistant", "content": result["content"] or ""})
+                messages.append({"role": "user", "content":
+                    "Tu n'as consulté aucun outil. Avant de t'abstenir, cherche la réponse avec "
+                    "search_corpus, puis web_search ou google_search si nécessaire."})
+                search_before_abstain = False             # un seul rappel
+                parsed = None
+                continue
             break
 
         # Le LLM demande un ou plusieurs outils : on garde sa demande dans la conversation
@@ -116,7 +133,7 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
             except json.JSONDecodeError:
                 arguments, output = {}, {"error": "Arguments JSON invalides"}
             else:
-                effect = TOOLS.get(name, {}).get("effect")
+                effect = registry.get(name, {}).get("effect")
                 if effect == "write":                     # action irréversible -> confirmation
                     wait_start = time.perf_counter()
                     confirmed = bool(confirm({"tool": name, "arguments": arguments,
@@ -130,15 +147,18 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
             # Sources que le LLM aura le droit de citer
             if name == "search_corpus" and isinstance(output, list):
                 seen_sources.update(o["source"] for o in output)
-                corpus_links.update({o["source"]: (o["title"], o["url"]) for o in output})
+                corpus_links.update({o["source"]: (o["title"], o["url"], "Wikipédia") for o in output})
                 retrieved += [int(o["source"].split("-")[0]) for o in output]
+            if name in ("web_search", "google_search") and isinstance(output, list):
+                seen_sources.update(o["source"] for o in output)
+                corpus_links.update({o["source"]: (o["title"], o["url"], "Web") for o in output})
             if isinstance(output, list):
                 seen_sources.update(f"tmdb:{o['tmdb_id']}" for o in output if "tmdb_id" in o)
             elif isinstance(output, dict) and isinstance(output.get("movie"), dict):
                 seen_sources.add(f"tmdb:{output['movie']['tmdb_id']}")
 
             steps.append({"type": "tool", "name": name, "arguments": arguments,
-                          "effect": TOOLS.get(name, {}).get("effect"),
+                          "effect": registry.get(name, {}).get("effect"),
                           "confirmed": confirmed,
                           "result": json.dumps(output, ensure_ascii=False)[:300],
                           "latency_s": round(time.perf_counter() - start - wait, 3),
@@ -156,6 +176,6 @@ def answer(question, watchlist_path=None, confirm=None, **kwargs):
     parsed["sources"] = [s for s in cited if s in seen_sources]
     parsed["invalid_sources"] = [s for s in cited if s not in seen_sources]
     parsed["retrieved"] = retrieved
-    parsed["sources_detail"] = [{"id": s, "title": corpus_links[s][0], "url": corpus_links[s][1]}
-                                for s in parsed["sources"] if s in corpus_links]
-    return make_result(2, parsed, steps)
+    parsed["sources_detail"] = [{"id": s, "title": corpus_links[s][0], "url": corpus_links[s][1],
+                                 "kind": corpus_links[s][2]} for s in parsed["sources"] if s in corpus_links]
+    return make_result(level, parsed, steps)

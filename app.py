@@ -23,7 +23,7 @@ from cinephile.tools import Watchlist
 
 st.set_page_config(page_title="Cinéphile", page_icon="🎬", layout="wide")
 
-LEVEL_NAMES = {0: "LLM seul", 1: "RAG", 2: "Agent", 3: "Extension"}
+LEVEL_NAMES = {0: "LLM seul", 1: "RAG", 2: "Agent", 3: "Agent + web"}
 STATUS = {"answer": ("Réponse", "#22c55e"), "abstain": ("Abstention", "#f59e0b"),
           "clarify": ("Précision demandée", "#60a5fa"), "refuse": ("Refus", "#f87171")}
 POSTER_URL = "https://image.tmdb.org/t/p/w342"
@@ -188,7 +188,8 @@ def sources_html(result):
     for src in result.get("sources_detail", []):
         if src["url"] not in seen:
             seen.add(src["url"])
-            links.append(f"<a href='{src['url']}' target='_blank'>{html.escape(src['title'])} · Wikipédia</a>")
+            links.append(f"<a href='{src['url']}' target='_blank'>{html.escape(src['title'][:60])} · "
+                         f"{src.get('kind', 'Wikipédia')}</a>")
     for s in map(str, result.get("sources", [])):
         if s.startswith("tmdb:") and s not in seen:
             seen.add(s)
@@ -325,15 +326,17 @@ with tab_chat:
 
 # Onglet Mode duel
 with tab_duel:
-    st.markdown("<div class='section-title'>La même question, trois niveaux</div>", unsafe_allow_html=True)
-    st.caption("Compare le LLM seul, le RAG et l'agent sur une même question. "
+    duel_levels = [n for n in (0, 1, 2, 3) if n in LEVELS]
+    st.markdown(f"<div class='section-title'>La même question, {len(duel_levels)} niveaux</div>",
+                unsafe_allow_html=True)
+    st.caption("Compare tous les niveaux sur une même question. "
                "En mode duel, l'agent n'exécute aucune action sur ta liste.")
     q_col, b_col = st.columns([5, 1])
     duel_q = q_col.text_input("Question", placeholder="Qui a composé la musique d'Interstellar ?",
                               label_visibility="collapsed")
     if b_col.button("Lancer", type="primary", width="stretch") and duel_q:
-        cols = st.columns(3, gap="medium")
-        for col, lvl in zip(cols, [0, 1, 2]):
+        cols = st.columns(len(duel_levels), gap="small")
+        for col, lvl in zip(cols, duel_levels):
             with col:
                 with st.spinner(f"Niveau {lvl}…"):
                     result = LEVELS[lvl](duel_q, confirm=lambda action: False)
@@ -380,6 +383,7 @@ with tab_results:
         rates = {"recall@5": "Recall@k", "exactitude": "Exactitude", "source_citée": "Sources citées",
                  "abstention": "Abstention", "ambiguës": "Demandes ambiguës",
                  "succès_tâches": "Succès des tâches", "pass^3": "pass^3"}
+        rates = {k: v for k, v in rates.items() if k in df.columns}
         table = pd.DataFrame({"Niveau": df["Niveau"]})
         for col, name in rates.items():
             table[name] = df[col].map(pct)
