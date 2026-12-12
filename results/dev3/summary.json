@@ -13,5 +13,21 @@
     "erreurs_format": 0,
     "cas": 3,
     "modèle": "openai/gpt-oss-20b"
+  },
+  {
+    "level": 3,
+    "recall@5": null,
+    "exactitude": null,
+    "source_citée": null,
+    "abstention": 0.8,
+    "ambiguës": 1.0,
+    "succès_tâches": 1.0,
+    "pass^3": 1.0,
+    "actualité": null,
+    "tokens_moyens": 8226,
+    "latence_moyenne_s": 4.93,
+    "erreurs_format": 0,
+    "cas": 12,
+    "modèle": "openai/gpt-oss-20b"
   }
 ]
