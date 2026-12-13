@@ -1,4 +1,4 @@
-"""Registre des niveaux : numéro du niveau -> fonction answer(question)."""
+# Registre des niveaux : numéro du niveau -> fonction answer(question).
 from cinephile.levels import level0, level1, level2, level3
 
 LEVELS = {

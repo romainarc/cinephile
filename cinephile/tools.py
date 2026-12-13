@@ -1,16 +1,9 @@
-"""Outils de l'agent (niveau 2).
+# Outils de l'agent (niveau 2).
 
-Chaque outil = une fonction Python + un schéma JSON (pour que le LLM sache l'appeler)
-+ un EFFET : "read" (lecture, sans risque) ou "write" (modifie quelque chose -> confirmation).
-
-Règle importante : un outil ne lève jamais d'exception vers l'agent. En cas de problème,
-il renvoie {"error": "..."} : l'agent transmet cette erreur au LLM, qui peut corriger sa demande.
-"""
 import hashlib
 import json
-
+import re
 import requests
-
 from cinephile import config, tmdb
 from cinephile.retriever import get_retriever
 
@@ -19,11 +12,7 @@ WATCHLIST_PATH = config.DATA_DIR / "watchlist.json"
 
 # Liste « à voir »
 class Watchlist:
-    """La liste « à voir », stockée dans un fichier JSON (liste d'identifiants TMDB).
-
-    Le chemin est un paramètre : l'évaluation utilise un fichier temporaire par test,
-    pour partir d'un état initial connu et vérifier l'état final par du code.
-    """
+    # La liste « à voir », stockée dans un fichier JSON (liste d'identifiants TMDB).
 
     def __init__(self, path=WATCHLIST_PATH):
         self.path = path
@@ -38,7 +27,7 @@ class Watchlist:
 
 
 def movie_summary(tmdb_id):
-    """Fiche courte d'un film (titre, année), ou None s'il n'existe pas sur TMDB."""
+    # Fiche courte d'un film (titre, année), ou None s'il n'existe pas sur TMDB.
     try:
         m = tmdb.get(f"/movie/{tmdb_id}")
     except Exception:
@@ -52,25 +41,38 @@ PASSAGE_CHARS = 800         # longueur max d'un passage, coupé proprement (pas 
 
 
 def search_corpus(query):
-    """RAG : les passages Wikipédia les plus proches de la question."""
+    # RAG : les passages Wikipédia les plus proches de la question.
     results = get_retriever().search(query, k=CORPUS_K)
     return [{"source": r["chunk_id"], "title": r["title"], "url": r["url"],
              "text": r["text"][:PASSAGE_CHARS]} for r in results]
 
 
+YEAR_IN_TITLE = re.compile(r"\s*[\(\[]?\b((?:19|20)\d{2})\b[\)\]]?\s*$")
+
+
 def search_movies(query, year=None):
-    """Recherche un film par son titre sur TMDB (5 résultats max)."""
-    params = {"query": query}
-    if year:
-        params["year"] = year
-    results = tmdb.get("/search/movie", **params)["results"][:5]
+    # Recherche un film par son titre sur TMDB (5 résultats max).
+    search = lambda q, **p: tmdb.get("/search/movie", query=q, **p)["results"]
+    title, wanted = query, year
+    # Le LLM écrit parfois l'année dans le titre (« Fjord 2026 », « Fjord (2026) ») :
+    # TMDB ne trouve alors rien. On la déplace dans le paramètre year.
+    match = YEAR_IN_TITLE.search(query)
+    if match and match.start() > 0 and int(match.group(1)) <= 2030:
+        title, wanted = query[:match.start()], year or int(match.group(1))
+    results = search(title, year=wanted) if wanted else search(title)
+    if not results and wanted:
+        # Le filtre year de TMDB porte sur toutes les dates de sortie et rate parfois
+        # un film récent : on cherche sans année, puis on garde les films de cette année.
+        results = [m for m in search(title) if (m.get("release_date") or "")[:4] == str(wanted)]
+    if not results and title != query:
+        results = search(query)        # l'année faisait partie du titre (ex : « Paris 2024 »)
     # Pas de résumé : inutile pour identifier un film, et coûteux en tokens (option B)
     return [{"tmdb_id": m["id"], "title": m["title"], "year": (m.get("release_date") or "")[:4],
-             "vote_average": m.get("vote_average")} for m in results]
+             "vote_average": m.get("vote_average")} for m in results[:5]]
 
 
 def discover_movies(genre=None, year_min=None, year_max=None, min_rating=None):
-    """Films filtrés par genre, période et note minimale (triés par popularité)."""
+    # Films filtrés par genre, période et note minimale (triés par popularité).
     params = {"sort_by": "popularity.desc", "vote_count.gte": 200}
     if genre:
         genres = {g["name"].lower(): g["id"] for g in tmdb.get("/genre/movie/list")["genres"]}
@@ -89,14 +91,13 @@ def discover_movies(genre=None, year_min=None, year_max=None, min_rating=None):
 
 
 def get_watchlist(watchlist):
-    """Contenu actuel de la liste « à voir »."""
+    # Contenu actuel de la liste « à voir ».
     return [movie_summary(i) or {"tmdb_id": i} for i in watchlist.load()]
 
 
 # Outil d'écriture
 def update_watchlist(watchlist, action, tmdb_id):
-    """Ajoute ou retire un film. Les RÈGLES MÉTIER sont vérifiées ici, par du code,
-    et non laissées au jugement du LLM."""
+    # Ajoute ou retire un film. Les RÈGLES MÉTIER sont vérifiées ici, par du code,
     ids = watchlist.load()
     if action not in ("add", "remove"):
         return {"error": "action doit valoir 'add' ou 'remove'"}
@@ -120,8 +121,7 @@ WEB_CACHE_DIR = config.DATA_DIR / "cache" / "web"
 
 
 def cached_search(kind, query, fetch):
-    """Cache disque des recherches web : mêmes résultats d'une évaluation à l'autre
-    (reproductibilité du pass^3) et quota des API économisé."""
+    # Cache disque des recherches web : mêmes résultats d'une évaluation à l'autre
     WEB_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = WEB_CACHE_DIR / f"{kind}_{hashlib.md5(query.strip().lower().encode()).hexdigest()}.json"
     if path.exists():
@@ -132,7 +132,7 @@ def cached_search(kind, query, fetch):
 
 
 def web_search(query):
-    """Tavily : moteur de recherche conçu pour les agents, renvoie des extraits de pages déjà nettoyés."""
+    # Tavily : moteur de recherche conçu pour les agents, renvoie des extraits de pages déjà nettoyés.
     if not config.TAVILY_API_KEY:
         return {"error": "TAVILY_API_KEY est vide dans le fichier .env"}
     from tavily import TavilyClient
@@ -145,7 +145,7 @@ def web_search(query):
 
 
 def google_search(query):
-    """Serper : résultats de recherche Google (encadré de réponse, titres, liens, extraits)."""
+    # Serper : résultats de recherche Google (encadré de réponse, titres, liens, extraits).
     if not config.SERPER_API_KEY:
         return {"error": "SERPER_API_KEY est vide dans le fichier .env"}
 
@@ -179,7 +179,7 @@ TOOLS = {
     "search_movies": {
         "function": search_movies, "effect": "read",
         "description": "Cherche un film par son titre sur TMDB et renvoie son identifiant tmdb_id.",
-        "parameters": {"query": {"type": "string", "description": "Titre du film"},
+        "parameters": {"query": {"type": "string", "description": "Titre du film seul, sans l'année"},
                        "year": {"type": ["integer", "null"], "description": "Année de sortie (optionnel)"}},
         "required": ["query"],
     },
@@ -227,7 +227,7 @@ ALL_TOOLS = {**TOOLS, **WEB_TOOLS}
 
 
 def tool_schemas(registry=None):
-    """Les outils au format attendu par l'API (function calling). Par défaut : ceux du niveau 2."""
+    # Les outils au format attendu par l'API (function calling). Par défaut : ceux du niveau 2.
     registry = TOOLS if registry is None else registry
     return [{"type": "function",
              "function": {"name": name, "description": t["description"],
@@ -237,7 +237,7 @@ def tool_schemas(registry=None):
 
 
 def run_tool(name, arguments, watchlist):
-    """Exécute un outil et renvoie toujours un résultat (jamais d'exception)."""
+    # Exécute un outil et renvoie toujours un résultat (jamais d'exception).
     if name not in ALL_TOOLS:
         return {"error": f"Outil inconnu : {name}"}
     tool = ALL_TOOLS[name]

@@ -1,8 +1,4 @@
-"""Récupération de l'article Wikipédia de chaque film (data/corpus/<id>.json)
-1. Wikidata relie l'identifiant TMDB d'un film à son article Wikipédia
-   (propriété P4947 = « identifiant TMDB d'un film »).
-2. L'API de Wikipédia renvoie ensuite le texte brut de l'article.
-"""
+# Récupération de l'article Wikipédia de chaque film (data/corpus/<id>.json)
 
 import json
 import time
@@ -27,7 +23,7 @@ def load_movies():
         return [json.loads(line) for line in f]
 
 def find_wikipedia_titles(tmdb_ids):
-    """Renvoie {tmdb_id: (langue, titre de l'article)}, en privilégiant le français."""
+    # Renvoie {tmdb_id: (langue, titre de l'article)}, en privilégiant le français.
     found = {}
     for i in range(0, len(tmdb_ids), 100):  # Wikidata accepte 100 identifiants par requête
         values = " ".join(f'"{t}"' for t in tmdb_ids[i:i + 100])
@@ -51,7 +47,7 @@ def find_wikipedia_titles(tmdb_ids):
     return found
 
 def fetch_article(lang, title):
-    """Texte brut d'un article, avec ses titres de section (ex : == Synopsis ==)."""
+    # Texte brut d'un article, avec ses titres de section (ex : == Synopsis ==).
     r = requests.get(
         f"https://{lang}.wikipedia.org/w/api.php",
         params={"action": "query", "prop": "extracts", "explaintext": 1,

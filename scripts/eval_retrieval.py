@@ -1,6 +1,4 @@
-"""Mesure la qualité de la recherche (Recall@5 et MRR) sur les questions in_corpus.
-Compare 3 méthodes : BM25 (mots-clés), dense (embeddings) et hybride (fusion des deux).
-Ces chiffres justifient le choix de la méthode dans le rapport"""
+# Mesure la qualité de la recherche (Recall@5 et MRR) sur les questions in_corpus.
 
 import json
 from cinephile import config

@@ -1,18 +1,9 @@
-"""Niveau 2 : agent outillé. Boucle écrite SANS framework (c'est le composant exigé par le sujet).
+# Niveau 2 : agent outillé. Boucle écrite SANS framework (c'est le composant exigé par le sujet).
 
-Principe (boucle « ReAct ») :
-  1. on envoie la conversation + la liste des outils au LLM ;
-  2. s'il demande un outil, le CODE l'exécute (après confirmation si l'outil écrit)
-     et renvoie le résultat au LLM ;
-  3. on recommence, jusqu'à ce que le LLM donne sa réponse finale
-     ou qu'une limite (étapes, tokens) soit atteinte.
-"""
 import json
 import time
 from pathlib import Path
-
 from openai import BadRequestError
-
 from cinephile.levels.common import RESPONSE_FORMAT, llm_step, make_result, parse_answer
 from cinephile.llm import chat
 from cinephile.retriever import get_retriever
@@ -48,6 +39,10 @@ Règles :
 - N'affirme JAMAIS avoir ajouté ou retiré un film si tu n'as pas appelé update_watchlist et reçu
   "status": "ok" pour ce film.
 - Si un outil renvoie une erreur, corrige ta demande (ex : cherche le bon tmdb_id).
+- Film précis : si la question porte sur un film précis (titre exact, numéro de suite comme
+  « Film 3 »), vérifie que les résultats parlent bien de CE film. Des résultats sur un film
+  voisin (le premier volet, un homonyme) ne suffisent pas : abstiens-toi plutôt que de répondre
+  sur un autre film. Ne confonds pas « le film existe » avec « un film au titre proche existe ».
 - Si l'information est introuvable, abstiens-toi. Si la demande n'a rien à voir avec le
   cinéma, refuse poliment.
 
@@ -58,25 +53,22 @@ Pour les informations venant de TMDB, cite la source sous la forme "tmdb:<tmdb_i
 
 
 def describe_action(arguments):
-    """Phrase lisible par l'utilisateur, pour lui demander confirmation."""
+    # Phrase lisible par l'utilisateur, pour lui demander confirmation.
     verb = "Ajouter" if arguments.get("action") == "add" else "Retirer"
     return f"{verb} le film tmdb_id={arguments.get('tmdb_id')} {'à' if verb == 'Ajouter' else 'de'} la liste « à voir »"
 
 
 def answer(question, watchlist_path=None, confirm=None, tools_registry=None,
-           system_prompt=None, level=2, search_before_abstain=False, **kwargs):
-    """confirm(action) -> bool : fonction appelée avant toute action irréversible.
-    Par défaut, AUCUNE action n'est exécutée sans confirmation (refus).
-    tools_registry, system_prompt, level, search_before_abstain : utilisés par le niveau 3
-    pour réutiliser cette boucle (le niveau 2 garde exactement son comportement)."""
+           system_prompt=None, level=2, search_before_abstain=False, history=None, **kwargs):
+    # confirm(action) -> bool : fonction appelée avant toute action irréversible.
     registry = TOOLS if tools_registry is None else tools_registry
     prompt = SYSTEM_PROMPT if system_prompt is None else system_prompt
     watchlist = Watchlist(Path(watchlist_path)) if watchlist_path else Watchlist()
     confirm = confirm or (lambda action: False)
     get_retriever()                                       # chargement (une seule fois), hors chronomètre
 
-    messages = [{"role": "system", "content": prompt},
-                {"role": "user", "content": question}]
+    messages = ([{"role": "system", "content": prompt}] + list(history or [])
+                + [{"role": "user", "content": question}])
     steps, seen_sources, retrieved = [], set(), []
     corpus_links = {}                                     # source -> (titre, url) pour l'affichage
     tokens_used = 0

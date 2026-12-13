@@ -1,13 +1,4 @@
-"""Interface Streamlit de Cinéphile.
-
-Lancement :  streamlit run app.py
-
-Onglets :
-  - Chat       : poser une question au niveau choisi (réponse, sources, coûts, trace)
-  - Mode duel  : la même question posée aux niveaux 0, 1 et 2 côte à côte
-  - Ma liste   : la liste « à voir », sous forme de mur d'affiches
-  - Résultats  : le tableau d'évaluation produit par eval.py
-"""
+# Interface Streamlit de Cinéphile.
 import html
 import json
 import time
@@ -17,7 +8,7 @@ import plotly.express as px
 import streamlit as st
 
 from cinephile import config, tmdb
-from cinephile.levels import LEVELS
+from cinephile.levels import LEVELS, TASK_LEVELS
 from cinephile.retriever import get_retriever
 from cinephile.tools import Watchlist
 
@@ -42,7 +33,8 @@ html, body, [class*="css"], .stMarkdown, button, input, textarea {{font-family: 
                      radial-gradient(900px 400px at -10% 110%, rgba(229,9,20,.10), transparent 60%), #0b0b10;}}
 .block-container {{padding-top: 1.2rem; max-width: 1180px;}}
 header[data-testid="stHeader"] {{background: transparent;}}
-.stDeployButton, #MainMenu, footer {{visibility: hidden;}}
+.stDeployButton, .stAppDeployButton, [data-testid="stAppDeployButton"], [data-testid="stToolbar"],
+#MainMenu, footer {{display: none !important;}}
 
 /* Barre latérale */
 section[data-testid="stSidebar"] {{background: rgba(16,16,22,.92); border-right: 1px solid rgba(255,255,255,.06);}}
@@ -124,7 +116,7 @@ def load_retriever():
 
 @st.cache_data(show_spinner=False)
 def movie_details(tmdb_id):
-    """Fiche d'un film (affiche, titre, année, note), via le cache disque de tmdb.py."""
+    # Fiche d'un film (affiche, titre, année, note), via le cache disque de tmdb.py.
     try:
         m = tmdb.get(f"/movie/{tmdb_id}")
     except Exception:
@@ -137,7 +129,7 @@ load_retriever()
 
 
 class NeedConfirmation(Exception):
-    """Levée quand l'agent veut agir : on interrompt l'exécution pour demander à l'utilisateur."""
+    # Levée quand l'agent veut agir : on interrompt l'exécution pour demander à l'utilisateur.
 
     def __init__(self, action):
         self.action = action
@@ -148,8 +140,7 @@ def action_key(action):
 
 
 def ui_confirm(action):
-    """Fonction de confirmation passée à l'agent : réponse connue si l'utilisateur a déjà
-    tranché, sinon on interrompt tout pour afficher les boutons Confirmer / Annuler."""
+    # Fonction de confirmation passée à l'agent : réponse connue si l'utilisateur a déjà
     key = action_key(action)
     if key in st.session_state.approved:
         return True
@@ -159,7 +150,7 @@ def ui_confirm(action):
 
 
 def film_ids(result):
-    """Films cités en source (« tmdb:27205 » ou « 27205-3 »), sans doublon."""
+    # Films cités en source (« tmdb:27205 » ou « 27205-3 »), sans doublon.
     ids = []
     for s in map(str, result.get("sources", [])):
         raw = s.split(":", 1)[1] if s.startswith("tmdb:") else s.split("-")[0]
@@ -169,7 +160,7 @@ def film_ids(result):
 
 
 def films_html(ids, wall=False):
-    """Cartes d'affiches, titre et année en surimpression."""
+    # Cartes d'affiches, titre et année en surimpression.
     cards = []
     for tmdb_id in ids:
         film = movie_details(tmdb_id)
@@ -183,7 +174,7 @@ def films_html(ids, wall=False):
 
 
 def sources_html(result):
-    """Un seul lien par film, même si plusieurs passages ont été cités."""
+    # Un seul lien par film, même si plusieurs passages ont été cités.
     links, seen = [], set()
     for src in result.get("sources_detail", []):
         if src["url"] not in seen:
@@ -223,13 +214,15 @@ def show_result(result, level):
                 kind = "écriture" if step["effect"] == "write" else "lecture"
                 line = (f"Outil {step['name']} ({kind}) "
                         f"{json.dumps(step['arguments'], ensure_ascii=False)}{conf} · {step['latency_s']} s")
+            elif step["type"] == "guard":
+                line = f"Garde-fou · {step['message']}"
             else:
                 line = f"Incident · {step.get('message') or step.get('reason') or step}"
             st.markdown(f"<div class='step'>{html.escape(line)}</div>", unsafe_allow_html=True)
 
 
 def log_trace(level, question, result):
-    """Trace de chaque exécution de l'interface (exigée par le sujet), en JSONL."""
+    # Trace de chaque exécution de l'interface (exigée par le sujet), en JSONL.
     config.TRACES_DIR.mkdir(exist_ok=True)
     with (config.TRACES_DIR / "app_traces.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps({"ts": time.time(), "level": level, "model": config.LLM_MODEL,
@@ -265,9 +258,23 @@ tab_chat, tab_duel, tab_list, tab_results = st.tabs(["Chat", "Mode duel", "Ma li
 
 # Onglet Chat
 with tab_chat:
+    MEMORY_TURNS = 3                   # échanges précédents transmis à l'agent (mémoire courte)
+
+    def conversation(lvl):
+        # Derniers échanges du même niveau, pour comprendre « celui de 2026 ».
+        turns = [t for t in st.session_state.history if t["level"] == lvl][-MEMORY_TURNS:]
+        messages = []
+        for t in turns:
+            messages += [{"role": "user", "content": t["question"]},
+                         {"role": "assistant", "content": t["result"]["answer"]}]
+        return messages
+
     def run(question, lvl):
         try:
-            result = LEVELS[lvl](question, confirm=ui_confirm)
+            if lvl in TASK_LEVELS:
+                result = LEVELS[lvl](question, confirm=ui_confirm, history=conversation(lvl))
+            else:
+                result = LEVELS[lvl](question, confirm=ui_confirm)
         except NeedConfirmation as need:
             st.session_state.pending = {"question": question, "level": lvl, "action": need.action}
             return

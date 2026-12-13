@@ -1,4 +1,4 @@
-"""Construit l'index du RAG : découpe le corpus en passages et calcule leurs embeddings"""
+# Construit l'index du RAG : découpe le corpus en passages et calcule leurs embeddings
 
 import time
 from cinephile.retriever import build_index

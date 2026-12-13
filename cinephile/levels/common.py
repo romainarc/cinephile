@@ -1,9 +1,4 @@
-"""Éléments communs à tous les niveaux : format de réponse et mesure des coûts.
-
-Tous les niveaux répondent avec le MÊME format JSON, qui contient un « statut ».
-C'est ce qui permet à eval.py de mesurer automatiquement l'abstention, les questions
-de précision et les refus, sans deviner à partir du texte.
-"""
+# Éléments communs à tous les niveaux : format de réponse et mesure des coûts.
 import json
 import re
 
@@ -28,8 +23,7 @@ DEFAULT_MESSAGES = {
 
 
 def parse_answer(text):
-    """Extrait le JSON de la réponse du LLM.
-    Si le LLM n'a pas respecté le format, on garde le texte brut et on le signale."""
+    # Extrait le JSON de la réponse du LLM.
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if match:
         try:
@@ -47,7 +41,7 @@ def parse_answer(text):
 
 
 def make_result(level, parsed, steps):
-    """Assemble le résultat final d'un niveau, avec la trace et les coûts totaux."""
+    # Assemble le résultat final d'un niveau, avec la trace et les coûts totaux.
     return {
         "level": level,
         **parsed,
@@ -59,7 +53,7 @@ def make_result(level, parsed, steps):
 
 
 def llm_step(result):
-    """Résumé d'un appel au LLM, pour la trace."""
+    # Résumé d'un appel au LLM, pour la trace.
     return {"type": "llm", "prompt_tokens": result["prompt_tokens"],
             "completion_tokens": result["completion_tokens"],
             "total_tokens": result["total_tokens"], "latency_s": result["latency_s"]}

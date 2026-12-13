@@ -1,7 +1,4 @@
-"""Pose une question à un niveau, depuis le terminal.
-
-Exemple : python -m scripts.ask --level 2 "Ajoute Inception à ma liste"
-"""
+# Pose une question à un niveau, depuis le terminal.
 import argparse
 import json
 
@@ -13,7 +10,7 @@ parser.add_argument("--level", type=int, default=0, choices=sorted(LEVELS))
 args = parser.parse_args()
 
 def confirm(action):
-    """Demande la confirmation dans le terminal avant toute action irréversible."""
+    # Demande la confirmation dans le terminal avant toute action irréversible.
     reply = input(f"\n>>> {action['description']} : confirmer ? (o/n) ")
     return reply.strip().lower().startswith("o")
 

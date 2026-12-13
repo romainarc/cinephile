@@ -1,24 +1,4 @@
-"""Évaluation : fait passer les cas de test à chaque niveau et produit le tableau de résultats.
-
-Usage :
-    python eval.py                      # tous les niveaux disponibles
-    python eval.py --levels 0 1         # seulement les niveaux 0 et 1
-    python eval.py --limit 5            # 5 cas seulement (test rapide, économise le quota)
-    python eval.py --levels 2 --types task   # seulement les tâches, pour le niveau 2
-    python eval.py --levels 2 3 --tests data/tests_web.jsonl --results-dir results/web
-                                        # jeu complémentaire de questions d'actualité
-    python eval.py --fresh              # repart de zéro (sinon, reprend là où il s'était arrêté)
-    python eval.py --levels 2 --types task --model openai/gpt-oss-20b --results-dir results/dev
-                                        # essai avec un autre modèle, sans toucher aux résultats officiels
-
-Chaque cas est enregistré dès qu'il est terminé : si le quota de l'API est épuisé,
-il suffit de relancer la même commande plus tard pour reprendre où on s'était arrêté.
-
-Sorties :
-    results/level<N>_results.jsonl  résultats bruts, un cas par ligne (avec la trace complète)
-    traces/eval_traces.jsonl        toutes les traces d'exécution
-    results/summary.json et results/summary.md   le tableau comparatif
-"""
+# Évaluation : fait passer les cas de test à chaque niveau et produit le tableau de résultats.
 import argparse
 import json
 import statistics
@@ -36,19 +16,19 @@ PASS_K = 3  # pass^3 : une tâche doit réussir 3 fois sur 3
 
 
 def normalize(text):
-    """Minuscules et sans accents, pour comparer « Batterie » et « batterie »."""
+    # Minuscules et sans accents, pour comparer « Batterie » et « batterie ».
     text = unicodedata.normalize("NFKD", str(text).lower())
     return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
 def cited_films(result):
-    """Identifiants TMDB des films cités (les sources sont de la forme « 27205-3 »)."""
+    # Identifiants TMDB des films cités (les sources sont de la forme « 27205-3 »).
     return {int(str(s).split("-")[0]) for s in result.get("sources", []) if str(s).split("-")[0].isdigit()}
 
 
 # Évaluation d'un cas
 def evaluate_case(level, answer_fn, test):
-    """Fait passer un cas à un niveau et renvoie le verdict (vérifié par du code)."""
+    # Fait passer un cas à un niveau et renvoie le verdict (vérifié par du code).
     row = {"id": test["id"], "type": test["type"], "level": level, "question": test["question"]}
 
     if test["type"] == "task":

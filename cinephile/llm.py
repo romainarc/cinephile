@@ -1,8 +1,7 @@
-"""Client LLM : le seul endroit du projet qui appelle l'API du modèle de langage."""
+# Client LLM : le seul endroit du projet qui appelle l'API du modèle de langage.
+
 import time
-
 from openai import OpenAI, RateLimitError
-
 from cinephile import config
 
 if not config.OPENAI_API_KEY:
@@ -16,11 +15,7 @@ _client = OpenAI(api_key=config.OPENAI_API_KEY, base_url=config.LLM_BASE_URL or 
 
 
 def chat(messages, tools=None):
-    """Envoie une conversation au LLM et renvoie la réponse ET ses coûts.
-
-    messages : liste de dicts {"role": "system"|"user"|"assistant"|"tool", "content": "..."}
-    tools    : (niveau 2) la liste des outils que le LLM peut appeler
-    """
+    # Envoie une conversation au LLM et renvoie la réponse ET ses coûts.
     kwargs = {"model": config.LLM_MODEL, "messages": messages}
     if tools:
         kwargs["tools"] = tools

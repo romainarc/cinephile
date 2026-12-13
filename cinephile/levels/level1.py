@@ -1,8 +1,5 @@
-"""Niveau 1 : RAG. On cherche les passages utiles dans le corpus Wikipédia,
-puis le LLM répond UNIQUEMENT à partir de ces passages, en citant ses sources.
-S'ils ne contiennent pas la réponse, il doit s'abstenir."""
+# Niveau 1 : RAG. On cherche les passages utiles dans le corpus Wikipédia,
 import time
-
 from cinephile.levels.common import RESPONSE_FORMAT, llm_step, make_result, parse_answer
 from cinephile.llm import chat
 from cinephile.retriever import get_retriever
@@ -27,7 +24,7 @@ Règles :
 
 
 def format_passages(passages):
-    """Présente les passages au LLM, chacun précédé de son identifiant."""
+    # Présente les passages au LLM, chacun précédé de son identifiant.
     return "\n\n".join(f"[{p['chunk_id']}] {p['text']}" for p in passages)
 
 

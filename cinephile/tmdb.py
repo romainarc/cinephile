@@ -1,11 +1,9 @@
-"""Client minimal pour l'API TMDB"""
+# Client minimal pour l'API TMDB
 
 import hashlib
 import json
 import time
-
 import requests
-
 from cinephile import config
 
 BASE_URL = "https://api.themoviedb.org/3"
@@ -13,7 +11,7 @@ CACHE_DIR = config.DATA_DIR / "cache" / "tmdb"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 def get(path, **params):
-    """Appelle TMDB (ex : get("/movie/27205")) et renvoie le JSON de réponse."""
+    # Appelle TMDB (ex : get("/movie/27205")) et renvoie le JSON de réponse.
     if not config.TMDB_API_KEY:
         raise RuntimeError("TMDB_API_KEY est vide : vérifie ton fichier .env")
 

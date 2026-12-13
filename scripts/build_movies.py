@@ -1,6 +1,4 @@
-"""Construction de la liste des films (data/movies.jsonl) depuis TMDB.
-On prend les films les mieux notés et les plus populaires, et on force
-l'inclusion des films utilisés dans nos cas de test"""
+# Construction de la liste des films (data/movies.jsonl) depuis TMDB.
 
 import json
 from cinephile import config, tmdb
@@ -22,7 +20,7 @@ MUST_INCLUDE = {
 }
 
 def to_record(movie, genre_names):
-    """Ne garde que les champs utiles d'un film TMDB."""
+    # Ne garde que les champs utiles d'un film TMDB.
     if "genre_ids" in movie:  # format des listes (top_rated, popular)
         genres = [genre_names.get(g) for g in movie["genre_ids"]]
     else:                     # format du détail d'un film (/movie/{id})

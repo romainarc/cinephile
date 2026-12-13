@@ -1,4 +1,4 @@
-"""Teste les outils de l'agent sans LLM, en les appelant directement"""
+# Teste les outils de l'agent sans LLM, en les appelant directement
 
 import json
 import tempfile

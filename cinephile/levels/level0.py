@@ -1,5 +1,4 @@
-"""Niveau 0 : le LLM seul, avec un prompt soigné, sans documents ni outils.
-C'est la référence à battre : il ne peut s'appuyer que sur ce qu'il a appris."""
+# Niveau 0 : le LLM seul, avec un prompt soigné, sans documents ni outils.
 from cinephile.levels.common import RESPONSE_FORMAT, llm_step, make_result, parse_answer
 from cinephile.llm import chat
 

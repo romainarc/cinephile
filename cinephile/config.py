@@ -1,7 +1,7 @@
-"""Configuration du projet qui lit les clés et les réglages dans le fichier .env."""
+# Configuration du projet qui lit les clés et les réglages dans le fichier .env.
+
 import os
 from pathlib import Path
-
 from dotenv import load_dotenv
 
 # Dossier racine du projet (cinephile-genai/), calculé à partir de ce fichier

@@ -1,0 +1,50 @@
+[
+  {
+    "level": 1,
+    "recall@5": null,
+    "exactitude": null,
+    "source_citée": null,
+    "abstention": null,
+    "ambiguës": null,
+    "succès_tâches": null,
+    "pass^3": null,
+    "actualité": 0.0,
+    "tokens_moyens": 1180,
+    "latence_moyenne_s": 1.2,
+    "erreurs_format": 0,
+    "cas": 5,
+    "modèle": "openai/gpt-oss-120b"
+  },
+  {
+    "level": 2,
+    "recall@5": null,
+    "exactitude": null,
+    "source_citée": null,
+    "abstention": null,
+    "ambiguës": null,
+    "succès_tâches": null,
+    "pass^3": null,
+    "actualité": 0.0,
+    "tokens_moyens": 8165,
+    "latence_moyenne_s": 3.0,
+    "erreurs_format": 0,
+    "cas": 5,
+    "modèle": "openai/gpt-oss-120b"
+  },
+  {
+    "level": 3,
+    "recall@5": null,
+    "exactitude": null,
+    "source_citée": null,
+    "abstention": null,
+    "ambiguës": null,
+    "succès_tâches": null,
+    "pass^3": null,
+    "actualité": 1.0,
+    "tokens_moyens": 4503,
+    "latence_moyenne_s": 4.82,
+    "erreurs_format": 0,
+    "cas": 5,
+    "modèle": "openai/gpt-oss-120b"
+  }
+]

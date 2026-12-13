@@ -1,4 +1,4 @@
-"""Test rapide : vérifie que la clé et le modèle fonctionnent."""
+# Test rapide : vérifie que la clé et le modèle fonctionnent.
 from cinephile.llm import chat
 
 result = chat([
