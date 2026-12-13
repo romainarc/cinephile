@@ -1,6 +1,7 @@
 # Interface Streamlit de Cinéphile.
 import html
 import json
+import random
 import time
 
 import pandas as pd
@@ -85,6 +86,18 @@ section[data-testid="stSidebar"] {{background: rgba(16,16,22,.92); border-right:
 .film .title {{font-weight: 600; font-size: .82rem; line-height: 1.2;}}
 .film .meta {{font-size: .7rem; opacity: .7;}}
 .wall .film {{width: 175px;}}
+
+/* Rangée d'affiches de l'accueil */
+.rail-title {{font-family: 'Bebas Neue', sans-serif; font-size: 1.6rem; letter-spacing: .04em;
+             margin: 2.2rem 0 .3rem;}}
+.rail-sub {{font-size: .85rem; opacity: .6; margin-bottom: .4rem;}}
+.rail {{display: flex; gap: .9rem; overflow-x: auto; padding: .6rem .2rem 1.2rem;
+       scroll-snap-type: x mandatory; scrollbar-width: thin; scrollbar-color: {RED} transparent;
+       -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
+       mask-image: linear-gradient(90deg, #000 92%, transparent);}}
+.rail a {{flex: 0 0 140px; scroll-snap-align: start; text-decoration: none !important; color: inherit !important;}}
+.rail .film {{width: 140px;}}
+.rail .film:hover {{box-shadow: 0 0 0 2px {RED}, 0 12px 30px rgba(229,9,20,.35);}}
 .wall .film .title {{font-size: .95rem;}}
 
 /* Confirmation */
@@ -173,6 +186,29 @@ def films_html(ids, wall=False):
     return f"<div class='films{' wall' if wall else ''}'>{''.join(cards)}</div>" if cards else ""
 
 
+RAIL_SIZE = 20                     # affiches de la rangée d'accueil
+
+
+def corpus_ids():
+    # Identifiants TMDB des films du corpus Wikipédia (un passage = « 27205-3 »).
+    return sorted({int(c["chunk_id"].split("-")[0]) for c in load_retriever().chunks})
+
+
+def rail_html(ids):
+    # Rangée d'affiches cliquables : un clic pose une question sur le film.
+    cards = []
+    for tmdb_id in ids:
+        film = movie_details(tmdb_id)
+        if not film or not film["poster"]:
+            continue
+        vote = f" · ★ {film['vote']:.1f}" if film["vote"] else ""
+        cards.append(f"<a href='?film={tmdb_id}' target='_self'><div class='film'>"
+                     f"<img src='{POSTER_URL}{film['poster']}'>"
+                     f"<div class='overlay'><div class='title'>{html.escape(film['title'])}</div>"
+                     f"<div class='meta'>{film['year']}{vote}</div></div></div></a>")
+    return f"<div class='rail'>{''.join(cards)}</div>"
+
+
 def sources_html(result):
     # Un seul lien par film, même si plusieurs passages ont été cités.
     links, seen = [], set()
@@ -235,6 +271,17 @@ def log_trace(level, question, result):
 for key, default in {"history": [], "approved": set(), "denied": set(), "pending": None,
                      "queued": None}.items():
     st.session_state.setdefault(key, default)
+if "rail" not in st.session_state:          # une sélection d'affiches par session
+    st.session_state.rail = random.sample(corpus_ids(), RAIL_SIZE)
+
+# Clic sur une affiche de l'accueil : la page revient avec ?film=<tmdb_id>
+clicked = st.query_params.get("film")
+if clicked and clicked.isdigit():
+    film = movie_details(int(clicked))
+    if film:
+        st.session_state.queued = (f"Parle-moi du film {film['title']} ({film['year']}) : "
+                                   f"de quoi parle-t-il et qui l'a réalisé ?")
+    st.query_params.clear()
 
 # Barre latérale
 with st.sidebar:
@@ -324,6 +371,10 @@ with tab_chat:
 
     question = st.chat_input("Pose une question sur un film, ou demande de modifier ta liste…",
                              disabled=pending is not None) or st.session_state.queued
+    if not st.session_state.history and not pending and not question:
+        st.markdown("<div class='rail-title'>Dans le corpus</div>"
+                    "<div class='rail-sub'>Clique sur une affiche pour interroger l'assistant sur ce film.</div>"
+                    + rail_html(st.session_state.rail), unsafe_allow_html=True)
     if question:
         st.session_state.queued = None
         st.session_state.approved, st.session_state.denied = set(), set()
