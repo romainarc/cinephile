@@ -104,25 +104,37 @@ PYTHONPATH=. python scripts/eval_retrieval.py    # compare BM25, dense et hybrid
 ## Structure
 
 ```
-app.py                     interface Streamlit
-eval.py                    évaluation complète (une commande)
 cinephile/
-  config.py                lecture du .env
-  llm.py                   client LLM (compatible OpenAI), gestion des limites de débit
-  tmdb.py                  client TMDB avec cache disque
-  retriever.py             découpage, embeddings (multilingual-e5-small), BM25, recherche dense / hybride
-  tools.py                 outils de l'agent (corpus, TMDB, liste « à voir », web) et règles métier
-  levels/
-    common.py              format de réponse commun (answer / abstain / clarify / refuse)
-    level0.py, level1.py   LLM seul, RAG
-    level2.py              agent : boucle ReAct écrite SANS framework
-    level3.py              extension : agent + Tavily + Serper
-data/
-  tests.jsonl              42 cas de test officiels
-  tests_web.jsonl          5 questions d'actualité (jeu complémentaire du niveau 3)
-scripts/                   construction des données, tests, ask.py
-results/                   résultats d'évaluation
-traces/                    traces JSONL de chaque exécution (évaluation et interface)
+├── app.py                     interface Streamlit
+├── eval.py                    évaluation complète (une commande)
+├── README.md
+├── requirements.txt
+├── .env.example               clés à remplir (copier en .env)
+│
+├── cinephile/                 code de l'assistant
+│   ├── config.py              lecture du .env
+│   ├── llm.py                 client LLM, limites de débit
+│   ├── tmdb.py                client TMDB, cache disque
+│   ├── retriever.py           découpage, embeddings, BM25, dense
+│   ├── tools.py               outils de l'agent et règles métier
+│   └── levels/                les 4 niveaux
+│       ├── __init__.py        registre des niveaux
+│       ├── common.py          format de réponse commun
+│       ├── level0.py          LLM seul
+│       ├── level1.py          RAG
+│       ├── level2.py          agent (boucle sans framework)
+│       └── level3.py          extension : agent + Tavily + Serper
+│
+├── data/
+│   ├── tests.jsonl            42 cas de test officiels
+│   ├── tests_web.jsonl        5 questions d'actualité (niveau 3)
+│   ├── movies.jsonl           368 films (TMDB)
+│   ├── corpus/                348 articles Wikipédia
+│   └── index/                 passages et embeddings
+│
+├── scripts/                   construction des données, tests, ask.py
+├── results/                   résultats d'évaluation (summary.md)
+└── traces/                    traces JSONL de chaque exécution
 ```
 
 ## Choix techniques
